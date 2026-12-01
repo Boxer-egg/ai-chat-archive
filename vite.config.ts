@@ -15,7 +15,7 @@ export const PLATFORM_HOSTS = [
 const manifest = defineManifest({
   manifest_version: 3,
   name: 'AI 对话本地归档',
-  version: '0.1.0',
+  version: '0.2.0',
   minimum_chrome_version: '120',
   incognito: 'not_allowed',
   description: '把 AI 对话自动保存到本地浏览器数据库。仅本地，不上传任何数据。',

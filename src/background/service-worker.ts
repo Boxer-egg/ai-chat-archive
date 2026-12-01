@@ -7,6 +7,8 @@ import { openDB } from '../core/db/open';
 import { SyncService } from './sync-service';
 import { SyncQueue } from './sync-queue';
 import { setBadge } from './badge';
+import { friendlyError, isQuotaError } from './errors';
+import { runMaintenance } from './maintenance';
 import * as handlers from './bg-handlers';
 
 const queue = new SyncQueue();
@@ -22,17 +24,32 @@ async function ensureReady(): Promise<SyncService> {
   return syncService;
 }
 
-function respond(promise: Promise<unknown>, sendResponse: (r?: unknown) => void) {
+function respond(
+  promise: Promise<unknown>,
+  sendResponse: (r?: unknown) => void,
+  tabId?: number,
+) {
   promise.then(sendResponse).catch((err) => {
     console.error('[archive] handler error', err);
-    const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const message = friendlyError(err);
     // 落一份到 storage：弹窗/归档页可直接显示，远程排障不靠猜
     void chrome.storage.local.set({
       lastError: { ts: Date.now(), message, stack: err instanceof Error ? err.stack : undefined },
     });
+    // 配额写满：角标转红色错误态，用户能一眼看到（技术方案 §11.1）
+    if (tabId !== undefined && isQuotaError(err)) void setBadge(tabId, 'error');
     sendResponse({ error: message });
   });
 }
+
+// 每日维护：统计用量、检查配额（技术方案 §5.3；SW 休眠后由 alarms 唤醒）
+const MAINTENANCE_ALARM = 'daily-maintenance';
+chrome.runtime.onInstalled.addListener(() => {
+  void chrome.alarms.create(MAINTENANCE_ALARM, { periodInMinutes: 24 * 60 });
+});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === MAINTENANCE_ALARM) void runMaintenance();
+});
 
 chrome.runtime.onMessage.addListener((msg: ProtocolMessage, sender, sendResponse) => {
   switch (msg.type) {
@@ -54,6 +71,7 @@ chrome.runtime.onMessage.addListener((msg: ProtocolMessage, sender, sendResponse
           return result;
         })(),
         sendResponse,
+        sender.tab?.id,
       );
       return true;
     }
