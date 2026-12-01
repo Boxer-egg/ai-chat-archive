@@ -58,10 +58,7 @@ function MessageBody({ html, text }: { html?: string; text: string }) {
 
 function RoleBadge({ role }: { role: string }) {
   const label = role === 'user' ? '用户' : role === 'assistant' ? '助手' : role;
-  const color = role === 'user' ? 'var(--accent)' : '#16a34a';
-  return (
-    <span style={{ color, fontWeight: 600, marginRight: '8px', fontSize: '12px' }}>{label}</span>
-  );
+  return <span class={`role-badge ${role === 'user' ? 'is-user' : 'is-assistant'}`}>{label}</span>;
 }
 
 // ---------- 主组件 ----------
@@ -254,14 +251,14 @@ function App() {
   );
 
   const toolbar: ComponentChildren = (
-    <div class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+    <div class="toolbar">
       <input
         type="text"
+        class="search-input"
         placeholder="搜索标题与消息内容…"
         value={query}
         onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => e.key === 'Enter' && void doSearch()}
-        style={{ width: '220px' }}
       />
       <button class="primary" onClick={doSearch} disabled={searching}>
         {searching ? '搜索中…' : '搜索'}
@@ -291,9 +288,9 @@ function App() {
         <option value="omit">图片：省略</option>
       </select>
       <span class="grow" />
-      <button onClick={() => void doExportMarkdown()}>导出 Markdown</button>
+      <button onClick={() => void doExportMarkdown()}>导出 MD</button>
       <button onClick={() => void doExportJson()}>导出备份</button>
-      <button onClick={() => void doExportOpenAI()}>OpenAI 格式</button>
+      <button onClick={() => void doExportOpenAI()}>OpenAI</button>
       <button onClick={() => fileRef.current?.click()}>导入</button>
       <input
         ref={fileRef}
@@ -310,43 +307,36 @@ function App() {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-      <header class="row" style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', gap: '10px' }}>
-        <strong style={{ fontSize: '15px' }}>AI 对话归档</strong>
+    <div class="app">
+      <header class="app-header">
+        <span class="brand">AI 对话归档</span>
         {toolbar}
       </header>
-      {notice && (
-        <div style={{ padding: '6px 14px', borderBottom: '1px solid var(--border)' }} class="muted">
-          {notice}
-        </div>
-      )}
-      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      {notice && <div class="notice">{notice}</div>}
+      <div class="app-body">
         {/* 会话列表 */}
-        <aside style={{ width: '320px', borderRight: '1px solid var(--border)', overflowY: 'auto' }}>
-          {list.length === 0 && <div class="muted" style={{ padding: '16px' }}>暂无归档</div>}
+        <aside class="conv-list">
+          {list.length === 0 && <div class="empty-state">暂无归档</div>}
           {list.map((c) => (
             <div
               key={c.id}
               onClick={() => void openConversation(c.id)}
-              style={{
-                padding: '10px 14px',
-                cursor: 'pointer',
-                background: selectedId === c.id ? 'var(--chip)' : 'transparent',
-                borderBottom: '1px solid var(--border)',
-              }}
+              class={`conv-item${selectedId === c.id ? ' is-active' : ''}`}
             >
-              <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {c.title}
-              </div>
-              <div class="muted" style={{ fontSize: '12px' }}>
-                {PLATFORM_LABEL[c.platform] ?? c.platform} · {c.accountLabel} · {c.messageCount} 条 ·{' '}
-                {fmtTime(c.updatedAt)}
+              <div class="conv-title">{c.title}</div>
+              <div class="conv-meta">
+                <span class="platform-chip">{PLATFORM_LABEL[c.platform] ?? c.platform}</span>
+                <span>{c.accountLabel}</span>
+                <span class="dot">·</span>
+                <span>{c.messageCount} 条</span>
+                <span class="dot">·</span>
+                <span>{fmtTime(c.updatedAt)}</span>
               </div>
               {hits &&
                 hits
                   .find((x) => x.conversationId === c.id)
                   ?.messages.map((m) => (
-                    <div key={m.id} class="muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+                    <div key={m.id} class="search-hit">
                       <RoleBadge role={m.role} />
                       {m.snippet}
                     </div>
@@ -356,43 +346,43 @@ function App() {
         </aside>
 
         {/* 详情：窄栏阅读宽度（类 ChatGPT/Kimi 消息列） */}
-        <main style={{ flex: 1, overflowY: 'auto', padding: '16px 22px' }}>
+        <main class="detail">
           {!detail ? (
-            <div class="muted" style={{ marginTop: '40px', textAlign: 'center' }}>
+            <div class="empty-state" style={{ marginTop: '64px' }}>
               选择左侧会话查看详情
             </div>
           ) : (
-            <div style={{ maxWidth: '760px', margin: '0 auto' }}>
-              <div class="row" style={{ marginBottom: '12px', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '17px' }} class="grow">
-                  {detail.conversation.title}
-                </h2>
-                <button onClick={() => chrome.tabs.create({ url: detail.conversation.url })}>
-                  打开原网页
-                </button>
-                <button onClick={() => void doExportMarkdown(detail.conversation.id)}>导出 MD</button>
-                <button onClick={() => void doExportOpenAI(detail.conversation.id)}>OpenAI</button>
-                <button
-                  class="danger"
-                  onClick={() => {
-                    if (confirm('删除该会话的本地归档？')) {
-                      void api
-                        .deleteConversation(detail.conversation.id)
-                        .then(() => {
-                          setDetail(null);
-                          setSelectedId(null);
-                          void reload();
-                        })
-                        .catch((err: unknown) =>
-                          setNotice(`删除失败：${err instanceof Error ? err.message : String(err)}`),
-                        );
-                    }
-                  }}
-                >
-                  删除
-                </button>
+            <div class="detail-inner">
+              <div class="detail-head">
+                <h1 class="detail-title">{detail.conversation.title}</h1>
+                <div class="detail-actions">
+                  <button onClick={() => chrome.tabs.create({ url: detail.conversation.url })}>
+                    打开原网页
+                  </button>
+                  <button onClick={() => void doExportMarkdown(detail.conversation.id)}>导出 MD</button>
+                  <button onClick={() => void doExportOpenAI(detail.conversation.id)}>OpenAI</button>
+                  <button
+                    class="danger"
+                    onClick={() => {
+                      if (confirm('删除该会话的本地归档？')) {
+                        void api
+                          .deleteConversation(detail.conversation.id)
+                          .then(() => {
+                            setDetail(null);
+                            setSelectedId(null);
+                            void reload();
+                          })
+                          .catch((err: unknown) =>
+                            setNotice(`删除失败：${err instanceof Error ? err.message : String(err)}`),
+                          );
+                      }
+                    }}
+                  >
+                    删除
+                  </button>
+                </div>
               </div>
-              <div class="muted" style={{ marginBottom: '16px', fontSize: '12px' }}>
+              <div class="detail-meta">
                 {PLATFORM_LABEL[detail.conversation.platform]} · {detail.conversation.accountLabel} ·{' '}
                 {detail.messages.filter((m) => m.status === 'complete').length} 条 · 更新于{' '}
                 {fmtTime(detail.conversation.updatedAt)}
@@ -400,12 +390,10 @@ function App() {
               {detail.messages
                 .filter((m) => m.status === 'complete')
                 .map((m) => (
-                  <div key={m.id} class={`msg${m.role === 'user' ? ' msg-user' : ''}`}>
+                  <div key={m.id} class={`msg ${m.role === 'user' ? 'msg-user' : 'msg-assistant'}`}>
                     <div class="msg-head">
                       <RoleBadge role={m.role} />
-                      <span class="muted" style={{ fontSize: '11px' }}>
-                        {m.timestamp ? fmtTime(m.timestamp) : ''}
-                      </span>
+                      <span class="msg-time">{m.timestamp ? fmtTime(m.timestamp) : ''}</span>
                     </div>
                     <MessageBody html={m.contentHtml} text={m.contentText} />
                   </div>

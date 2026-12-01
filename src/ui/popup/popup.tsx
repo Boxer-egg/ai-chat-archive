@@ -69,8 +69,8 @@ function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div class="row" style={{ justifyContent: 'space-between' }}>
-        <strong>AI 对话本地归档</strong>
-        <button onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('archive.html') })}>
+        <span class="brand">AI 对话本地归档</span>
+        <button class="bordered" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('archive.html') })}>
           归档页
         </button>
       </div>
@@ -100,13 +100,13 @@ function App() {
               {status.health === 'broken' ? '适配失败：可尝试手动同步，或等待适配更新' : '部分内容未能保存'}
             </div>
           )}
-          <button class="primary" disabled={busy} onClick={manualSync}>
+          <button class="primary btn-block" disabled={busy} onClick={manualSync}>
             同步当前会话全部已加载消息
           </button>
         </>
       )}
 
-      <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '2px 0' }} />
+      <hr class="divider" />
 
       <label class="row">
         <input type="checkbox" checked={!globallyPaused} onChange={toggleAutoSave} />
