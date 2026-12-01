@@ -161,8 +161,33 @@ export const claudeAdapter: PlatformAdapter = {
     if (!content) return null;
     const clone = content.cloneNode(true) as Element;
     cleanCitations(clone);
-    // 交互组件（Artifact / MCP 应用）是跨域沙盒 iframe（claudemcpcontent.com），
-    // 内容脚本读不到里面的 DOM，也无法离线保存——换成指回会话原页的占位链接
+    // 交互组件（Artifact / MCP 应用）：容器是 div[id^="mcp-app-"]——
+    // 加载中里面是"正在连接到 visualize…"状态文本，加载完是跨域沙盒 iframe
+    // （<hash>.claudemcpcontent.com），两种状态都读不到内容，统一换成
+    // 指回会话原页的占位链接。placeholder 与 container 是同组件的兄弟节点，去重。
+    const seenWidgets = new Set<string>();
+    // 组件名在 container 的 iframe title 上，而 placeholder 排在前面——先按 cblk 收集
+    const widgetTitle = new Map<string, string>();
+    for (const box of Array.from(clone.querySelectorAll('div[id^="mcp-app-"]'))) {
+      const key = box.id.match(/cblk_[A-Za-z0-9_-]+$/)?.[0] ?? box.id;
+      const t = box.querySelector('iframe')?.getAttribute('title');
+      if (t && !widgetTitle.has(key)) widgetTitle.set(key, t);
+    }
+    for (const box of Array.from(clone.querySelectorAll('div[id^="mcp-app-"]'))) {
+      // 同一组件有 placeholder / container / modal 等多个兄弟节点，共享 cblk_ 后缀
+      const key = box.id.match(/cblk_[A-Za-z0-9_-]+$/)?.[0] ?? box.id;
+      if (seenWidgets.has(key)) {
+        box.remove();
+        continue;
+      }
+      seenWidgets.add(key);
+      const name = (widgetTitle.get(key) ?? '').replace(/^visualize[：:]\s*/i, '').trim();
+      const a = clone.ownerDocument.createElement('a');
+      a.setAttribute('href', ctx.url.href);
+      a.textContent = `[交互组件${name ? `：${name}` : ''}，在 Claude 原页面查看]`;
+      box.replaceWith(a);
+    }
+    // 兜底：不在 mcp-app 容器里的散 iframe
     for (const f of Array.from(clone.querySelectorAll('iframe'))) {
       const a = clone.ownerDocument.createElement('a');
       a.setAttribute('href', ctx.url.href);

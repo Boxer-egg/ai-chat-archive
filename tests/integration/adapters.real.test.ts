@@ -72,11 +72,35 @@ describe('Claude 真实样例（已实测选择器）', () => {
     const a = claudeAdapter.parseMessage(nodes[1]!, ctx, { nodes, index: 1 })!;
     // Artifact/MCP 计算器是 claudemcpcontent.com 的跨域 iframe，内容抓不到
     expect(a.html ?? '').not.toContain('<iframe');
-    expect(a.html).toContain('交互组件');
+    expect(a.html ?? '').not.toContain('mcp-app-');
+    // placeholder 与 container 是同组件兄弟节点，只出一个占位链接
+    expect(a.html?.match(/交互组件/g)?.length).toBe(1);
     expect(a.html).toContain('Fuel vs ev tco calculator');
     expect(a.html).toContain('claude.ai/chat/e36864b2-733a-4877-a152-37381e5eac2c');
     // 占位文本也进 contentText（纯文本导出/搜索可见）
     expect(a.text).toContain('交互组件');
+  });
+
+  it('组件加载中（"正在连接到 visualize…"状态）也替换为占位链接', () => {
+    const html = `
+      <div data-testid="transcript-list">
+        <div data-testid="transcript-row" data-perf-row="assistant">
+          <div data-testid="assistant-message" data-turn-key="t1-hub-reply">
+            <p>我做了个小计算器，你可以自己调一调：</p>
+            <div id="mcp-app-placeholder-cblk_01ABC" class="w-full">
+              <div>正在连接到 visualize…</div>
+            </div>
+            <div id="mcp-app-container-cblk_01ABC" class="w-full"></div>
+          </div>
+        </div>
+      </div>`;
+    const ctx2 = makeCtx('https://claude.ai/chat/e36864b2-733a-4877-a152-37381e5eac2c', docOf(html));
+    const nodes = claudeAdapter.getMessageNodes(ctx2);
+    const a = claudeAdapter.parseMessage(nodes[0]!, ctx2, { nodes, index: 0 })!;
+    expect(a.text).not.toContain('正在连接');
+    expect(a.text).toContain('交互组件');
+    expect(a.html?.match(/交互组件/g)?.length).toBe(1);
+    expect(a.html).toContain('claude.ai/chat/e36864b2');
   });
 });
 
