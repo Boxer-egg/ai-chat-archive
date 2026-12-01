@@ -5,6 +5,17 @@ import '../styles.css';
 import { api, currentTab, sendToTab } from '../api';
 import { PROTOCOL, type ContentStatus, type Settings } from '../../core/protocol';
 
+/** 各平台对话页的 URL 特征（弹窗提示用） */
+const CONV_PATH_HINT: Record<string, string> = {
+  'chatgpt.com': 'URL 含 /c/',
+  'chat.openai.com': 'URL 含 /c/',
+  'claude.ai': 'URL 含 /chat/',
+  'grok.com': 'URL 含 /c/',
+  'www.kimi.com': 'URL 含 /chat/',
+  'kimi.com': 'URL 含 /chat/',
+  'chat.deepseek.com': 'URL 含 /chat/',
+};
+
 function App() {
   const [tab, setTab] = useState<chrome.tabs.Tab | null>(null);
   const [status, setStatus] = useState<ContentStatus | null>(null);
@@ -13,7 +24,6 @@ function App() {
   const [notice, setNotice] = useState('');
 
   const host = tab?.url ? new URL(tab.url).hostname : '';
-
   const refresh = async () => {
     const t = await currentTab();
     setTab(t);
@@ -78,7 +88,7 @@ function App() {
       {!status ? (
         <div class="muted">
           {host
-            ? `无法连接页面（${host}）。若是刚更新/重载过扩展，请刷新该网页后再试；该站点需为对话页（URL 含 /c/）。`
+            ? `无法连接页面（${host}）。若是刚更新/重载过扩展，请刷新该网页后再试；该站点需为对话页（${CONV_PATH_HINT[host] ?? 'URL 需含会话 ID'}）。`
             : '当前页面不可归档'}
         </div>
       ) : (
