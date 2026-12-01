@@ -5,6 +5,15 @@
  * - 消息气泡：[data-testid="user-message"] / [data-testid="assistant-message"]（无消息 ID → 指纹去重）
  * - 助手噪音：.sr-only、.thinking-container（思考过程）、.not-prose（"Worked for 14s"状态条）、[class*="print:hidden"]（操作栏）
  * - 账号：保存页未渲染菜单 → 默认 default 桶
+ *
+ * ✅ 补测（2026-12-01，真机滚动确认）：角色名标题从 sr-only 改成**可见**
+ * `<h2 data-no-copy="true">你 / Grok</h2>`，实测会被当作正文抓进归档，
+ * 归档页变成「用户 / 你」+「助手 / Grok」的角色名重复。处理：
+ * - `[data-no-copy="true"]` 一律剔除（平台自己标注的"复制时排除"区域）
+ * - 思考状态条 `[data-testid="conversation-trace-slot"]`（"思考了 8秒"）也剔除：
+ *   推理正文只在展开后（aria-expanded=true）才进 DOM，抓不到，留一行状态反而干扰阅读
+ * - 用户消息的操作栏 [data-testid="user-message-actions"] 一并剔除
+ * 用户/助手两条路径统一走 clone + 剔除，之前只有助手走。
  */
 import type {
   AccountHintInput,
@@ -32,7 +41,9 @@ const S = {
   },
 } satisfies Record<string, SelectorSpec>;
 
-const ASSISTANT_NOISE = '.sr-only, .thinking-container, .not-prose, [class*="print:hidden"]';
+/** 通用噪音：角色名标题（你 / Grok）、隐藏文本、旧版思考面板、旧版状态条、操作栏 */
+const NOISE =
+  '[data-no-copy="true"], .sr-only, .thinking-container, .not-prose, [class*="print:hidden"], [data-testid="conversation-trace-slot"], [data-testid="user-message-actions"], [data-testid="assistant-message-actions"]';
 
 function roleOf(el: Element): Role | null {
   const t = el.getAttribute('data-testid');
@@ -43,7 +54,7 @@ function roleOf(el: Element): Role | null {
 
 export const grokAdapter: PlatformAdapter = {
   id: 'grok',
-  version: '1.0.0-verified-2026-10-31',
+  version: '1.1.0-verified-2026-12-01',
   displayName: 'Grok',
   hosts: ['grok.com'],
 
@@ -85,19 +96,20 @@ export const grokAdapter: PlatformAdapter = {
     const index = frame?.index ?? nodes.indexOf(node);
     const role = roleOf(node);
     if (!role) return null;
+    // 用户与助手都要剔除 UI 噪音：角色名标题、状态条、操作栏都不属于正文
+    const clone = node.cloneNode(true) as Element;
+    for (const n of Array.from(clone.querySelectorAll(NOISE))) n.remove();
+    const raw: RawMessage = {
+      role,
+      text: extractText(clone),
+      html: extractHtml(clone),
+      domIndex: index,
+    };
     if (role === 'assistant') {
-      const clone = node.cloneNode(true) as Element;
-      for (const n of Array.from(clone.querySelectorAll(ASSISTANT_NOISE))) n.remove();
-      return {
-        role,
-        text: extractText(clone),
-        html: extractHtml(clone),
-        domIndex: index,
-        streaming: index === nodes.length - 1 && this.isStreaming(ctx),
-        model: extractModelHint(node),
-      };
+      raw.streaming = index === nodes.length - 1 && this.isStreaming(ctx);
+      raw.model = extractModelHint(node);
     }
-    return { role, text: extractText(node), html: extractHtml(node), domIndex: index };
+    return raw;
   },
 
   isStreaming(ctx: AdapterContext): boolean {

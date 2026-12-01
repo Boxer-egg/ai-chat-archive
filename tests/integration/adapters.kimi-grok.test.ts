@@ -110,6 +110,53 @@ describe('Grok 真实样例', () => {
   });
 });
 
+describe('Grok 2026-12 真机 DOM（角色名标题可见）', () => {
+  // 实测结构（2026-12-01，grok.com/c/…）：角色名从 sr-only 变成可见 h2[data-no-copy]，
+  // 思考状态条在 [data-testid="conversation-trace-slot"]，用户消息带操作栏
+  const html = `<!doctype html><html><body>
+    <div data-testid="chat-transcript-scroller">
+      <div role="article" data-testid="user-message">
+        <h2 data-no-copy="true">你</h2>
+        <span data-bubble-text="">Cloudflare D1 和 SQLite 一样吗？</span>
+        <div data-testid="user-message-actions"><button>复制</button></div>
+      </div>
+      <div role="article" data-testid="assistant-message">
+        <h2 data-no-copy="true">Grok</h2>
+        <div data-testid="conversation-trace-slot">
+          <div data-testid="conversation-trace">
+            <button data-testid="conversation-thought-toggle" aria-expanded="false">思考了 8秒</button>
+          </div>
+        </div>
+        <div class="response-content-markdown"><p>不是。</p><p>D1 底层是 SQLite。</p></div>
+      </div>
+    </div>
+  </body></html>`;
+  const doc = docOf(html);
+  const ctx = makeCtx('https://grok.com/c/41b47159-753c-497b-a8a0-c572ef955f6e', doc);
+
+  it('角色名标题与状态条不进正文（归档页曾显示「用户 / 你」「助手 / Grok」重复）', () => {
+    const raws = grokAdapter
+      .getMessageNodes(ctx)
+      .map((n) => grokAdapter.parseMessage(n, ctx))
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    expect(raws).toHaveLength(2);
+
+    const user = raws.find((r) => r.role === 'user')!;
+    expect(user.text).toBe('Cloudflare D1 和 SQLite 一样吗？');
+    expect(user.text).not.toContain('你');
+    expect(user.text).not.toContain('复制');
+
+    const asst = raws.find((r) => r.role === 'assistant')!;
+    expect(asst.text).toBe('不是。\nD1 底层是 SQLite。');
+    expect(asst.text).not.toContain('Grok');
+    expect(asst.text).not.toContain('思考了');
+    // HTML 侧同样剔除，导出 Markdown 不会出现角色名
+    expect(asst.html ?? '').not.toContain('data-no-copy');
+    expect(asst.html ?? '').not.toContain('conversation-trace');
+    expect(user.html ?? '').not.toContain('user-message-actions');
+  });
+});
+
 describe('ChatGPT 完整保存页（新版 UI 选择器兼容）', () => {
   const html = FIX('chatgpt-chat.html');
   const doc = docOf(html);
