@@ -263,12 +263,6 @@ function App() {
       <button class="primary" onClick={doSearch} disabled={searching}>
         {searching ? '搜索中…' : '搜索'}
       </button>
-      <select value={platform} onChange={(e) => setPlatform((e.target as HTMLSelectElement).value)}>
-        <option value="">全部平台</option>
-        {Object.entries(PLATFORM_LABEL).map(([k, v]) => (
-          <option key={k} value={k}>{v}</option>
-        ))}
-      </select>
       <select value={accountKey} onChange={(e) => setAccountKey((e.target as HTMLSelectElement).value)}>
         <option value="">全部账号</option>
         {accounts.map((a) => (
@@ -316,6 +310,18 @@ function App() {
       <div class="app-body">
         {/* 会话列表 */}
         <aside class="conv-list">
+          {/* 平台筛选：平铺胶囊，不用下拉 */}
+          <div class="platform-filter">
+            {(['', 'chatgpt', 'kimi', 'claude', 'deepseek', 'grok'] as const).map((p) => (
+              <button
+                key={p || 'all'}
+                class={`chip${platform === p ? ' is-active' : ''}`}
+                onClick={() => setPlatform(p)}
+              >
+                {p === '' ? '全部' : PLATFORM_LABEL[p]}
+              </button>
+            ))}
+          </div>
           {list.length === 0 && <div class="empty-state">暂无归档</div>}
           {list.map((c) => (
             <div
@@ -359,8 +365,6 @@ function App() {
                   <button onClick={() => chrome.tabs.create({ url: detail.conversation.url })}>
                     打开原网页
                   </button>
-                  <button onClick={() => void doExportMarkdown(detail.conversation.id)}>导出 MD</button>
-                  <button onClick={() => void doExportOpenAI(detail.conversation.id)}>OpenAI</button>
                   <button
                     class="danger"
                     onClick={() => {
