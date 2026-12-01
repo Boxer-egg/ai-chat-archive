@@ -67,7 +67,7 @@ function App() {
   const globallyPaused = settings ? !settings.autoSave : false;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div class="row" style={{ justifyContent: 'space-between' }}>
         <strong>AI 对话本地归档</strong>
         <button onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('archive.html') })}>
@@ -119,7 +119,7 @@ function App() {
         </label>
       )}
       {notice && <div class="muted">{notice}</div>}
-      <div class="muted" style={{ fontSize: 12 }}>
+      <div class="muted" style={{ fontSize: '12px' }}>
         数据仅保存在本机浏览器中，请自行备份敏感内容。
       </div>
     </div>
