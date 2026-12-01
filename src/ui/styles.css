@@ -99,7 +99,7 @@ input[type='text'], select {
 .msg-body tbody tr { border-bottom: 1px solid var(--border); }
 .msg-body tbody tr:last-child { border-bottom: none; }
 .msg-body a { color: var(--accent); }
-.msg-body img { max-width: 100%; }
+.msg-body img { max-width: 100%; height: auto; border-radius: 8px; }
 
 /* 用户消息：浅灰圆角气泡（ChatGPT bg-user-message 风格）；助手消息白底无气泡 */
 .msg-user .msg-body {

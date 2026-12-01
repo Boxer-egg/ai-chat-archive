@@ -17,8 +17,10 @@ describe('sanitizeHtml（U18）', () => {
     expect(clean).not.toContain('javascript:');
     expect(clean).not.toContain('iframe');
     expect(clean).not.toContain('style');
-    expect(clean).not.toContain('<img');
     expect(clean).toContain('hi');
+    // 图片保留（归档页要直接显示），但事件处理器必须被剥掉
+    expect(clean).toContain('<img');
+    expect(clean).toContain('src="https://evil/x"');
   });
 
   it('保留基础排版、代码块语言、正常链接', () => {
@@ -32,11 +34,36 @@ describe('sanitizeHtml（U18）', () => {
     expect(clean).toContain('href="https://example.com"');
   });
 
-  it('图片转占位链接并保留原始 URL', () => {
+  it('正文配图保留为 <img>（懒加载 + 不发 referrer）', () => {
     const clean = sanitizeHtml('<p><img src="https://cdn.example/p.png" alt="截图"></p>');
+    expect(clean).toContain('<img');
+    expect(clean).toContain('src="https://cdn.example/p.png"');
+    expect(clean).toContain('loading="lazy"');
+    expect(clean).toContain('referrerpolicy="no-referrer"');
+  });
+
+  it('引用来源的 favicon 小图标被剔除（真机：归档里出现网站图标）', () => {
+    const clean = sanitizeHtml(
+      '<p>来源<span><img src="https://www.google.com/s2/favicons?domain=https://m.yupao.com&amp;sz=32">' +
+        '<img src="https://t2.gstatic.com/faviconV2?client=SOCIAL&amp;type=FAVICON&amp;url=https://m.yupao.com&amp;size=32"></span></p>' +
+        '<p><img src="https://images.openai.com/static-rsc-4/abc" alt="现场照片"></p>',
+    );
+    expect(clean).not.toContain('favicons');
+    expect(clean).not.toContain('faviconV2');
+    expect(clean).toContain('images.openai.com/static-rsc-4/abc');
+    expect(clean).toContain('来源');
+  });
+
+  it('无法本地化的 blob 图退化为占位文字（不留死链接）', () => {
+    const clean = sanitizeHtml('<p><img src="blob:https://chatgpt.com/abc" alt="用户附件"></p>');
     expect(clean).not.toContain('<img');
-    expect(clean).toContain('https://cdn.example/p.png');
-    expect(clean).toContain('图片');
+    expect(clean).toContain('[图片：用户附件]');
+  });
+
+  it('用户上传图转换后的 data URL 保留（本地副本）', () => {
+    const clean = sanitizeHtml('<p><img src="data:image/jpeg;base64,AAAABBBB" alt="用户附件"></p>');
+    expect(clean).toContain('<img');
+    expect(clean).toContain('data:image/jpeg;base64,AAAABBBB');
   });
 
   it('KaTeX 数学公式保留 TeX 原文（借鉴 pionxzh protectMath）', () => {

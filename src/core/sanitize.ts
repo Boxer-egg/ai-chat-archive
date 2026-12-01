@@ -11,7 +11,7 @@ const ALLOWED_TAGS = [
   'details', 'summary', // 思考过程折叠块（kimi.ts 生成）
 ];
 
-const ALLOWED_ATTR = ['href', 'title', 'class', 'src', 'alt'];
+const ALLOWED_ATTR = ['href', 'title', 'class', 'src', 'alt', 'loading', 'referrerpolicy'];
 
 const ALLOWED_CLASS_PREFIX = ['language-', 'code-block', 'math', 'katex'];
 
@@ -19,14 +19,41 @@ function classAllowed(cls: string): boolean {
   return ALLOWED_CLASS_PREFIX.some((p) => cls.startsWith(p));
 }
 
-/** 用占位链接替换图片（保留原始 URL 供点击跳转） */
-function replaceImages(root: ParentNode, doc: Document): void {
+/**
+ * 图片处理（2026-12 真机修正）：
+ * - **剔除引用来源的小图标**（favicon）：ChatGPT 的引用角标是
+ *   <img src="https://www.google.com/s2/favicons?domain=…&sz=32"> /
+ *   t2.gstatic.com/faviconV2…，属于 UI 噪音，存下来会变成"图片存错成网站图标"
+ * - 正文配图（https 图片、用户上传转好的 data: 副本）保留为 <img>，
+ *   归档页直接显示；懒加载 + 不发送 referrer，避免随手打开归档就泄漏来源页
+ * - 无法使用的地址（blob: 未成功本地化、javascript: 等）退化为占位文字
+ */
+const FAVICON_RE = /favicon|s2\/favicons|faviconV2/i;
+
+function isFavicon(img: Element): boolean {
+  const src = img.getAttribute('src') ?? '';
+  if (FAVICON_RE.test(src)) return true;
+  const w = Number(img.getAttribute('width') ?? NaN);
+  const h = Number(img.getAttribute('height') ?? NaN);
+  return Number.isFinite(w) && Number.isFinite(h) && w > 0 && w <= 32 && h > 0 && h <= 32;
+}
+
+function normalizeImages(root: ParentNode, doc: Document): void {
   for (const img of Array.from(root.querySelectorAll('img'))) {
-    const a = doc.createElement('a');
-    a.textContent = img.alt ? `[图片：${img.alt}]` : '[图片]';
-    a.setAttribute('href', img.getAttribute('src') ?? '#');
-    a.setAttribute('data-archive-image', 'true');
-    img.replaceWith(a);
+    const src = img.getAttribute('src') ?? '';
+    if (isFavicon(img)) {
+      img.remove();
+      continue;
+    }
+    if (/^https?:\/\//.test(src) || src.startsWith('data:image/')) {
+      img.setAttribute('loading', 'lazy');
+      img.setAttribute('referrerpolicy', 'no-referrer');
+      img.removeAttribute('srcset');
+      continue;
+    }
+    const span = doc.createElement('span');
+    span.textContent = img.alt ? `[图片：${img.alt}]` : '[图片]';
+    img.replaceWith(span);
   }
 }
 
@@ -65,10 +92,10 @@ export function sanitizeHtml(dirty: string): string {
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
-  // DOMPurify 返回 TrustedHTML/string；转成 DOM 再做图片替换与 class 过滤
+  // DOMPurify 返回 TrustedHTML/string；转成 DOM 再做图片规范化与 class 过滤
   const tpl = document.createElement('template');
   tpl.innerHTML = String(clean);
-  replaceImages(tpl.content, document);
+  normalizeImages(tpl.content, document);
   for (const el of Array.from(tpl.content.querySelectorAll<HTMLElement>('*'))) {
     for (const cls of Array.from(el.classList)) {
       if (!classAllowed(cls)) el.classList.remove(cls);

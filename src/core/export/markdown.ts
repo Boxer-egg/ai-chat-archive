@@ -1,6 +1,7 @@
 /**
  * Markdown 导出（默认导出格式，技术方案 §13.2）。
- * 代码块语言从 <pre><code class="language-xxx"> 提取；图片只输出链接。
+ * 代码块语言从 <pre><code class="language-xxx"> 提取；配图输出 Markdown 图片语法
+ * （link 模式）/ 整段省略（omit 模式）。
  */
 import type { Conversation, Message } from '../types';
 
@@ -59,9 +60,17 @@ function htmlToMd(html: string, imageMode: 'link' | 'omit' = 'link'): string {
         }
         return `\`${text}\``;
       }
+      case 'IMG': {
+        if (imageMode === 'omit') return ''; // 图片省略模式：不输出图片
+        const src = el.getAttribute('src') ?? '';
+        if (!src) return '';
+        const alt = (el.getAttribute('alt') ?? '').replace(/[[\]]/g, '');
+        return `![${alt}](${src})`;
+      }
       case 'A': {
         const href = el.getAttribute('href');
         const label = kids();
+        // 旧版本归档里的图片是占位链接（data-archive-image），保持兼容
         if (el.getAttribute('data-archive-image') === 'true') {
           if (imageMode === 'omit') return ''; // 图片省略模式：占位链接也不输出
           return `![${label.replace(/^\[图片[：:]?/, '').replace(/\]$/, '')}](${href})`;
