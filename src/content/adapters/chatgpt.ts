@@ -21,6 +21,7 @@ import type {
   RawMessage,
 } from '../../core/types';
 import { extractHtml, extractModelHint, extractText, idFromPath, isHidden } from './base';
+import { applyLocalImages } from '../images';
 import { pick, type SelectorSpec } from './selectors';
 
 /** 会话路径：/c/<id>，或 GPTs 对话 /g/<slug>/c/<id>（消息 DOM 与普通对话同源） */
@@ -113,11 +114,19 @@ export const chatgptAdapter: PlatformAdapter = {
     const userNodes = Array.from(
       scope.querySelectorAll('.text-size-chat.whitespace-pre-wrap'),
     ).filter((el) => el.closest('[class*=bg-user-message]') !== null);
+    // 纯图片消息没有文字气泡：用"带附件图但没有文字节点"的容器补上，
+    // 否则用户上传图片的那一轮整条不会出现在归档里
+    const attachmentOnlyTurns = Array.from(scope.querySelectorAll('[class*="group/user-message"]')).filter(
+      (wrap) =>
+        wrap.querySelector('img') !== null &&
+        wrap.querySelector('.text-size-chat.whitespace-pre-wrap') === null,
+    );
     const assistantNodes = Array.from(
       scope.querySelectorAll('[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]'),
     );
     const nodes = [
       ...userNodes,
+      ...attachmentOnlyTurns,
       ...assistantNodes,
       ...Array.from(scope.querySelectorAll(LEGACY_ROW)),
     ];
@@ -136,12 +145,43 @@ export const chatgptAdapter: PlatformAdapter = {
     const nodes = frame?.nodes ?? this.getMessageNodes(ctx);
     const index = frame?.index ?? nodes.indexOf(node);
     const isUser =
-      node.matches('.text-size-chat.whitespace-pre-wrap') || !!node.closest('[class*=bg-user-message]');
+      node.matches('.text-size-chat.whitespace-pre-wrap') ||
+      node.matches('[class*="group/user-message"]') ||
+      !!node.closest('[class*=bg-user-message]');
     const isAssistant = node.matches(
       '[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]',
     );
     if (isUser) {
-      return { role: 'user', text: extractText(node), domIndex: index };
+      // 用户附件（图片）挂在气泡外层的 group/user-message 容器里，
+      // 不在文字节点内——只取文字节点会把上传的图片整条丢掉（2026-12 反馈）
+      const wrap = node.closest('[class*="group/user-message"]') ?? node;
+      const textEl = node.matches('.text-size-chat.whitespace-pre-wrap')
+        ? node
+        : wrap.querySelector('.text-size-chat.whitespace-pre-wrap');
+      const text = textEl ? extractText(textEl) : '';
+      if (wrap.querySelector('img') === null) {
+        return { role: 'user', text, domIndex: index };
+      }
+      const clone = wrap.cloneNode(true) as Element;
+      // 附件图包在按钮里：先取出图片再删按钮，否则图跟着按钮一起没了
+      for (const btn of Array.from(clone.querySelectorAll('button'))) {
+        const img = btn.querySelector('img');
+        if (img) btn.replaceWith(img.cloneNode(true));
+        else btn.remove();
+      }
+      for (const n of Array.from(
+        clone.querySelectorAll('[data-conversation-role], .sr-only, [class*="print:hidden"]'),
+      )) {
+        n.remove();
+      }
+      applyLocalImages(clone);
+      return {
+        role: 'user',
+        // 纯图片消息也要有文本，否则合并阶段会当成空消息丢弃
+        text: text || '[图片]',
+        html: extractHtml(clone),
+        domIndex: index,
+      };
     }
     if (isAssistant) {
       // 代码块头部工具条（语言标签"纯文本"+复制按钮）在正文容器内，剔除避免混入。

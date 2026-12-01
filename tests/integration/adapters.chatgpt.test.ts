@@ -62,6 +62,52 @@ describe('ChatGPT 完整页面样例（match/标题/账号）', () => {
   });
 });
 
+describe('ChatGPT 用户上传图片（2026-12 反馈：上传的图没存）', () => {
+  const html = `
+    <main>
+      <div class="thread-scroll-container">
+        <div class="group/user-message flex flex-col items-end">
+          <div class="flex flex-wrap items-end justify-end">
+            <button type="button" aria-label="用户附件"><img class="h-full w-full" alt="用户附件" src="blob:https://chatgpt.com/3760500e-04f8"></button>
+          </div>
+          <div data-user-message-bubble="true" class="bg-user-message">
+            <div><div class="text-size-chat whitespace-pre-wrap">屁股钩拍到的，你能看出来是什么吗？</div></div>
+          </div>
+        </div>
+      </div>
+    </main>`;
+
+  it('附件图在气泡外层，也要并入用户消息（不能整条丢图）', () => {
+    const ctx = makeCtx('https://chatgpt.com/c/6acb55c7-0c64-83ea-a2f8-dbdb8951c278', docOf(html));
+    const nodes = chatgptAdapter.getMessageNodes(ctx);
+    expect(nodes).toHaveLength(1);
+    const raw = chatgptAdapter.parseMessage(nodes[0]!, ctx)!;
+    expect(raw.role).toBe('user');
+    expect(raw.text).toContain('屁股钩拍到');
+    // 未本地化的 blob 图退化为占位文字，不留死链接
+    expect(raw.html).toContain('[图片：用户附件]');
+    expect(raw.html ?? '').not.toContain('blob:');
+  });
+
+  it('纯图片消息（没有文字）也要被采集', () => {
+    const html = `
+      <main>
+        <div class="thread-scroll-container">
+          <div class="group/user-message">
+            <button aria-label="用户附件"><img alt="用户附件" src="blob:https://chatgpt.com/xyz"></button>
+          </div>
+        </div>
+      </main>`;
+    const ctx = makeCtx('https://chatgpt.com/c/6acb55c7-0c64-83ea-a2f8-dbdb8951c278', docOf(html));
+    const nodes = chatgptAdapter.getMessageNodes(ctx);
+    expect(nodes).toHaveLength(1);
+    const raw = chatgptAdapter.parseMessage(nodes[0]!, ctx)!;
+    expect(raw.role).toBe('user');
+    expect(raw.text).toBe('[图片]');
+    expect(raw.html).toContain('[图片：用户附件]');
+  });
+});
+
 describe('SPA 切换会话：旧线程未渲染完时的消息串台（2026-12 真机事故）', () => {
   // 实测于 Edge：从 A 会话点进"每周任务"会话时，A 的线程以 display:none 留在 DOM
   // 且排在前面，新线程的滚动容器已经出现但正文还没渲染（0 条）。

@@ -17,6 +17,7 @@ import type { PlatformAdapter } from '../core/types';
 import { extractSnapshot } from './extractor';
 import { resolveAccount, resetAccountCache } from './account';
 import { debounce, mutationsTouchRoot } from './observer';
+import { clearImageCache, prehydrateLocalImages } from './images';
 import { PROTOCOL, type ContentStatus, type SnapshotPayload } from '../core/protocol';
 import type { MergeResult } from '../core/types';
 import { TIMING } from '../shared/constants';
@@ -167,6 +168,7 @@ function reevaluate(): void {
     state.health = 'unknown';
     state.title = null;
     state.rawCount = 0;
+    if (urlChanged) clearImageCache(); // 换了会话，旧的 blob 图缓存不再有用
   }
   if (!state.adapter) return;
 
@@ -192,6 +194,9 @@ async function buildPayload(): Promise<SnapshotPayload | null> {
   const c = ctx();
   const conv = state.adapter.getConversation(c);
   if (!conv) return null; // 新会话还没 URL ID
+  // 用户上传的图片是 blob: 地址，刷新即失效：采集前先转成本地副本
+  const root = state.adapter.getMessageRoot(c);
+  if (root) await prehydrateLocalImages(root, c.document);
   const account = await resolveAccount(state.adapter, c);
   const { raws, parseFailures } = extractSnapshot(state.adapter, c);
   const title = state.adapter.getTitle(c);

@@ -16,6 +16,8 @@ export const TIMING = {
   SYNC_RETRY_MAX: 3,
   /** touch 写回的最小间隔：内容未变且未移位时，低于该间隔跳过 put（流式期间防写放大） */
   TOUCH_REFRESH_MS: 60_000,
+  /** 单张图片本地化（blob → data URL）的超时 */
+  IMAGE_CONVERT_MS: 4000,
 } as const;
 
 export const ORDER_GAP = 1024;
