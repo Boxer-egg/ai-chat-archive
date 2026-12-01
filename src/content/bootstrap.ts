@@ -85,10 +85,41 @@ function bindScroll(): void {
 }
 
 /**
+ * 扩展被重载/更新后，页面里的旧内容脚本上下文失效（runtime.id 变 undefined），
+ * 此后 sendMessage 一律抛 "Extension context invalidated"。检测到就彻底停机，
+ * 免得定时器与重试不断刷错误日志；刷新页面即可拿到新脚本。
+ */
+function extensionAlive(): boolean {
+  try {
+    return Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
+function teardown(): void {
+  state.mo?.disconnect();
+  state.mo = null;
+  state.boundScroller?.removeEventListener('scroll', onScroll);
+  state.boundScroller = null;
+  state.boundRoot = null;
+  if (state.routeTimer !== null) clearInterval(state.routeTimer);
+  if (state.navTimer !== null) clearTimeout(state.navTimer);
+  if (state.retryTimer !== null) clearTimeout(state.retryTimer);
+  state.routeTimer = null;
+  state.navTimer = null;
+  state.retryTimer = null;
+}
+
+/**
  * body 级变更回调：只有"消息容器出现/被替换/容器内部变化"才值得采集。
  * 页面其它区域（侧边栏动画、输入框打字等）的变更直接忽略，避免写放大。
  */
 function onDomMutations(records: MutationRecord[]): void {
+  if (!extensionAlive()) {
+    teardown();
+    return;
+  }
   if (!state.adapter) return;
   const root = currentRoot();
   if (!root) return; // 消息容器还没渲染：等下一次 mutation 或路由延迟采集
@@ -193,6 +224,10 @@ function scheduleRetry(attempt: number): void {
 }
 
 async function snapshotNow(attempt = 0): Promise<MergeResult | null> {
+  if (!extensionAlive()) {
+    teardown();
+    return null;
+  }
   try {
     const payload = await buildPayload();
     if (!payload) return null;

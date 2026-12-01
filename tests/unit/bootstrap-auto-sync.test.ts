@@ -56,8 +56,10 @@ beforeEach(() => {
   vi.resetModules();
   hoisted.container.el = null;
   sendMessage.mockClear();
+  delete (window as unknown as { __AI_ARCHIVE_LOADED__?: boolean }).__AI_ARCHIVE_LOADED__;
   (globalThis as unknown as { chrome: unknown }).chrome = {
     runtime: {
+      id: 'test-extension-id',
       onMessage: { addListener: vi.fn() },
       sendMessage,
     },
@@ -94,5 +96,15 @@ describe('内容脚本自动归档', () => {
     };
     expect(payload.payload.raws).toHaveLength(1);
     expect(payload.payload.raws[0]!.text).toBe('第一条消息');
+  });
+
+  it('扩展被重载后旧内容脚本上下文失效：停机，不再发消息也不再重试', async () => {
+    vi.useFakeTimers();
+    // 模拟「扩展已更新/重载」：runtime.id 变 undefined（旧脚本上下文失效）
+    (globalThis as unknown as { chrome: { runtime: { id?: string } } }).chrome.runtime.id = undefined;
+    await import('../../src/content/bootstrap');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });
