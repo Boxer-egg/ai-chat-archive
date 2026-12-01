@@ -49,8 +49,16 @@ function htmlToMd(html: string, imageMode: 'link' | 'omit' = 'link'): string {
         const lang = code?.className.match(/language-([\w+-]+)/)?.[1] ?? '';
         return `\`\`\`${lang}\n${(code ?? el).textContent ?? ''}\n\`\`\`\n\n`;
       }
-      case 'CODE':
-        return `\`${el.textContent ?? ''}\``;
+      case 'CODE': {
+        const text = el.textContent ?? '';
+        // ChatGPT 新 UI 的代码块是裸 <code>（没有 <pre> 包裹，靠 CSS 保留换行）。
+        // 含换行的按围栏代码块输出，否则内联代码；语言标记 `language-*` 若在则带上。
+        if (text.includes('\n')) {
+          const lang = el.className.match(/language-([\w+-]+)/)?.[1] ?? '';
+          return `\`\`\`${lang}\n${text}\n\`\`\`\n\n`;
+        }
+        return `\`${text}\``;
+      }
       case 'A': {
         const href = el.getAttribute('href');
         const label = kids();

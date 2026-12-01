@@ -3,7 +3,9 @@
  * ✅ 已实测校正（2026-11-02，DevTools 导出的水合后 <main> DOM，2025 新版 app-shell UI）：
  * - 滚动容器：[class*="thread-scroll-container"]（overflow-y-auto）
  * - 用户消息：.text-size-chat.whitespace-pre-wrap（每条一个，气泡 bg-user-message 内）
- * - 助手消息：[class*=MarkdownRoot]（段落带 data-markdown-han-text）
+ * - 助手消息：优先 [data-markdown-text-style="assistant-message"]（2026-12 实测：
+ *   原 .MarkdownRoot 类名被换成哈希名 rZKhxa00，只剩这个 data 属性稳定），
+ *   [class*=MarkdownRoot] 保留为旧版本兜底
  * - 注意：新版 UI 没有 article / data-message-author-role / data-message-id
  *   （旧版选择器保留为候选兜底）；无消息 ID → 指纹去重
  * - 虚拟化：存在 data-virtualized-turn-content 机制，长对话只渲染可见窗口
@@ -37,7 +39,7 @@ const S = {
   },
   assistantMd: {
     name: 'assistant-message',
-    selectors: ['[class*=MarkdownRoot]'],
+    selectors: ['[data-markdown-text-style="assistant-message"]', '[class*=MarkdownRoot]'],
     required: true,
   },
   account: {
@@ -51,7 +53,7 @@ const LEGACY_ROW = 'article[data-testid^="conversation-turn"]';
 
 export const chatgptAdapter: PlatformAdapter = {
   id: 'chatgpt',
-  version: '1.0.0-verified-2026-11-02',
+  version: '1.0.1-verified-2026-12-01',
   displayName: 'ChatGPT',
   hosts: ['chatgpt.com', 'chat.openai.com'],
 
@@ -97,12 +99,19 @@ export const chatgptAdapter: PlatformAdapter = {
     const userNodes = Array.from(
       ctx.document.querySelectorAll('.text-size-chat.whitespace-pre-wrap'),
     ).filter((el) => el.closest('[class*=bg-user-message]') !== null);
+    const assistantNodes = Array.from(
+      ctx.document.querySelectorAll(
+        '[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]',
+      ),
+    );
     const nodes = [
       ...userNodes,
-      ...Array.from(ctx.document.querySelectorAll('[class*=MarkdownRoot]')),
+      ...assistantNodes,
       ...Array.from(ctx.document.querySelectorAll(LEGACY_ROW)),
     ];
-    const sorted = nodes.sort((a, b) => {
+    // 去重（同一条消息可能同时命中新旧两个选择器）
+    const unique = Array.from(new Set(nodes));
+    const sorted = unique.sort((a, b) => {
       const pos = a.compareDocumentPosition(b);
       return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
     });
@@ -118,17 +127,24 @@ export const chatgptAdapter: PlatformAdapter = {
     const index = frame?.index ?? nodes.indexOf(node);
     const isUser =
       node.matches('.text-size-chat.whitespace-pre-wrap') || !!node.closest('[class*=bg-user-message]');
-    const isAssistant = node.matches('[class*=MarkdownRoot]');
+    const isAssistant = node.matches(
+      '[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]',
+    );
     if (isUser) {
       return { role: 'user', text: extractText(node), domIndex: index };
     }
     if (isAssistant) {
-      // 2026-11-24 实测：代码块头部工具条 .ActionBar（语言标签"纯文本"+复制按钮）
-      // 在 MarkdownRoot 内，剔除避免混入正文（代码换行对齐由 styles.css 的
-      // .msg-body code white-space: pre 保障——ChatGPT 代码块是 <code> 非 <pre>，
+      // 代码块头部工具条（语言标签"纯文本"+复制按钮）在正文容器内，剔除避免混入。
+      // 2026-12 新 UI：工具条标记为 data-markdown-copy="exclude"（稳定）；
+      // 旧 UI：class 含 ActionBar。代码换行对齐由 styles.css 的
+      // .msg-body code white-space: pre 保障（ChatGPT 代码块是 <code> 非 <pre>，
       // 消毒后 class 被剥，默认 white-space 会把换行折叠）
       const clone = node.cloneNode(true) as Element;
-      for (const n of Array.from(clone.querySelectorAll('[class*=ActionBar]'))) n.remove();
+      for (const n of Array.from(
+        clone.querySelectorAll('[data-markdown-copy="exclude"], [class*=ActionBar]'),
+      )) {
+        n.remove();
+      }
       return {
         role: 'assistant',
         text: extractText(clone),

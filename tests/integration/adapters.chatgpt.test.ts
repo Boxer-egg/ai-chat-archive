@@ -120,3 +120,59 @@ describe('ChatGPT 可见性过滤与 GPTs URL（借鉴 pionxzh/chatgpt-exporter�
     expect(raw!.text).toContain('\n  │框');
   });
 });
+
+describe('ChatGPT 2026-12 新 DOM（data-markdown-text-style）', () => {
+  // 实测于 Edge + chatgpt.com/c/6b0850cb：.MarkdownRoot 类名变为哈希名
+  // （rZKhxa00），助手正文只剩 data-markdown-text-style="assistant-message" 稳定；
+  // 每轮前面有 sr-only 的 h4「你说：/ChatGPT 说：」，不能混入正文。
+  const html = `
+    <main>
+      <div class="thread-scroll-container">
+        <div data-talvt-turn-state="complete">
+          <div>
+            <h4 data-conversation-role="user"><span>你说：</span><span>你</span></h4>
+            <div class="group/user-message" data-chatgpt-search-unit-key="fallback-turn-0:0:user">
+              <div data-user-message-bubble="true" class="bg-user-message">
+                <div><div><div class="text-size-chat whitespace-pre-wrap">如何理解注册资本？</div></div></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <h4 data-conversation-role="assistant"><span>ChatGPT 说：</span><span>ChatGPT</span></h4>
+            <div data-response-body="m1" data-chatgpt-assistant-response="">
+              <div data-markdown-text-style="assistant-message">
+                <p>注册资本原则上要缴足。</p>
+                <div class="relative iW7ipzd2">
+                  <div data-markdown-copy="exclude" class="flex KWWActt8"><div>纯文本</div><button aria-label="复制代码">复制</button></div>
+                  <div class="text-size-chat overflow-auto">
+                    <code data-language="text" class="whitespace-pre! block"><span>  ┌────┐
+  │框 │
+  └────┘</span></code>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>`;
+
+  it('仍能提取 1 用户 + 1 助手，且不混入 sr-only 角色标题', () => {
+    const ctx = makeCtx('https://chatgpt.com/c/6b0850cb-14bc-83e9-91a5-33ea628a8f2e', docOf(html));
+    const nodes = chatgptAdapter.getMessageNodes(ctx);
+    expect(nodes).toHaveLength(2);
+    const raws = nodes
+      .map((n) => chatgptAdapter.parseMessage(n, ctx))
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    expect(raws.map((r) => r.role)).toEqual(['user', 'assistant']);
+    expect(raws[0]!.text).toContain('注册资本');
+    expect(raws[1]!.text).toContain('注册资本原则上要缴足');
+    expect(raws[1]!.text).not.toContain('ChatGPT 说');
+    expect(raws[0]!.text).not.toContain('你说');
+    // 代码块头部工具条（data-markdown-copy="exclude"：语言标签+复制）不混入
+    expect(raws[1]!.text).not.toContain('纯文本');
+    expect(raws[1]!.html ?? '').not.toContain('纯文本');
+    // 代码块换行保留（新 DOM 是 <code> 非 <pre>）
+    expect(raws[1]!.text).toContain('\n  │框');
+  });
+});
