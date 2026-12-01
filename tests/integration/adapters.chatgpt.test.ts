@@ -62,6 +62,55 @@ describe('ChatGPT 完整页面样例（match/标题/账号）', () => {
   });
 });
 
+describe('SPA 切换会话：旧线程未渲染完时的消息串台（2026-12 真机事故）', () => {
+  // 实测于 Edge：从 A 会话点进"每周任务"会话时，A 的线程以 display:none 留在 DOM
+  // 且排在前面，新线程的滚动容器已经出现但正文还没渲染（0 条）。
+  // 旧实现：pick() 取第一个 → 拿到隐藏的死容器；且"可见 0 条就退回全量" →
+  // 把 A 的提问算进 B 会话（归档里出现「肩膀头子是有 3 块肌肉是吧？」+ B 的周报）。
+  const html = `
+    <main>
+      <div class="thread-scroll-container" style="display:none">
+        <div class="bg-user-message"><div class="text-size-chat whitespace-pre-wrap">肩膀头子是有 3 块肌肉是吧？</div></div>
+        <div data-markdown-text-style="assistant-message">肩袖肌群回答</div>
+      </div>
+      <div class="thread-scroll-container"></div>
+    </main>`;
+
+  it('旧线程隐藏时不得回退全量：没有可见消息就是 0 条', () => {
+    const ctx = makeCtx('https://chatgpt.com/c/6afa5c20-d084-83e9-85e5-dd967a5c5fbc', docOf(html));
+    expect(chatgptAdapter.getMessageNodes(ctx)).toHaveLength(0);
+    expect(chatgptAdapter.diagnose(ctx).messageCount).toBe(0);
+  });
+
+  it('消息根取可见线程，而不是 DOM 里排在前面的隐藏旧线程', () => {
+    const ctx = makeCtx('https://chatgpt.com/c/6afa5c20-d084-83e9-85e5-dd967a5c5fbc', docOf(html));
+    const root = chatgptAdapter.getMessageRoot(ctx);
+    expect(root).not.toBeNull();
+    expect(root!.getAttribute('style')).toBeNull(); // 隐藏的那个带 display:none
+  });
+
+  it('新线程渲染后只采新线程的消息，旧线程一条不混入', () => {
+    const html2 = `
+      <main>
+        <div class="thread-scroll-container" style="display:none">
+          <div class="bg-user-message"><div class="text-size-chat whitespace-pre-wrap">肩膀头子是有 3 块肌肉是吧？</div></div>
+        </div>
+        <div class="thread-scroll-container">
+          <div data-markdown-text-style="assistant-message">考证通｜中国无人机就业市场周报</div>
+        </div>
+      </main>`;
+    const ctx = makeCtx('https://chatgpt.com/c/6afa5c20-d084-83e9-85e5-dd967a5c5fbc', docOf(html2));
+    const raws = chatgptAdapter
+      .getMessageNodes(ctx)
+      .map((n) => chatgptAdapter.parseMessage(n, ctx))
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    expect(raws).toHaveLength(1);
+    expect(raws[0]!.role).toBe('assistant');
+    expect(raws[0]!.text).toContain('无人机就业市场周报');
+    expect(raws.some((r) => r.text.includes('肩膀头子'))).toBe(false);
+  });
+});
+
 describe('ChatGPT 可见性过滤与 GPTs URL（借鉴 pionxzh/chatgpt-exporter）', () => {
   // ChatGPT SPA 会把已切换走的旧会话保留在隐藏祖先下，必须只采可见节点
   const html = `

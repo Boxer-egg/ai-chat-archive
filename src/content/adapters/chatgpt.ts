@@ -53,7 +53,7 @@ const LEGACY_ROW = 'article[data-testid^="conversation-turn"]';
 
 export const chatgptAdapter: PlatformAdapter = {
   id: 'chatgpt',
-  version: '1.0.1-verified-2026-12-01',
+  version: '1.1.0-verified-2026-12-01',
   displayName: 'ChatGPT',
   hosts: ['chatgpt.com', 'chat.openai.com'],
 
@@ -89,25 +89,37 @@ export const chatgptAdapter: PlatformAdapter = {
   },
 
   getMessageRoot(ctx: AdapterContext): Element | null {
+    // SPA 切换会话时旧线程常以 display:none 留在 DOM 里（还排在前面）：
+    // pick() 取第一个会让自动归档绑到已被隐藏的死节点，同时新会话的变更也触发不了采集。
+    // 所以优先取"可见的"滚动容器。
+    const visible = Array.from(
+      ctx.document.querySelectorAll('[class*="thread-scroll-container"], [class*="react-scroll-to-bottom"]'),
+    ).filter((el) => !isHidden(el));
+    if (visible.length > 0) return visible[visible.length - 1] ?? null;
     const misses: string[] = [];
-    return pick(ctx.document, S.scroller, misses);
+    const fallback = pick(ctx.document, S.scroller, misses);
+    return fallback && !isHidden(fallback) ? fallback : null;
   },
 
   getMessageNodes(ctx: AdapterContext): Element[] {
+    // 新版 UI 没有逐条 ID，只能靠指纹去重；**必须限定在当前活动线程内**采集：
+    // 2026-12 真机事故：从 A 会话切到"每周任务"会话时，A 的消息被 display:none
+    // 保留在 DOM，而新线程还没渲染 → 只可见 0 条时旧实现"退回全量"，
+    // 把 A 的消息挂到 B 会话下（归档里出现 A 的提问 + B 的周报）。
+    const root = this.getMessageRoot(ctx);
+    const scope: ParentNode = root ?? ctx.document;
     // 新旧版并集；按文档顺序合并。
     // 注意：输入框 .text-size-chat.whitespace-pre-wrap 与消息同 class，必须用气泡祖先区分
     const userNodes = Array.from(
-      ctx.document.querySelectorAll('.text-size-chat.whitespace-pre-wrap'),
+      scope.querySelectorAll('.text-size-chat.whitespace-pre-wrap'),
     ).filter((el) => el.closest('[class*=bg-user-message]') !== null);
     const assistantNodes = Array.from(
-      ctx.document.querySelectorAll(
-        '[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]',
-      ),
+      scope.querySelectorAll('[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]'),
     );
     const nodes = [
       ...userNodes,
       ...assistantNodes,
-      ...Array.from(ctx.document.querySelectorAll(LEGACY_ROW)),
+      ...Array.from(scope.querySelectorAll(LEGACY_ROW)),
     ];
     // 去重（同一条消息可能同时命中新旧两个选择器）
     const unique = Array.from(new Set(nodes));
@@ -115,11 +127,9 @@ export const chatgptAdapter: PlatformAdapter = {
       const pos = a.compareDocumentPosition(b);
       return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
     });
-    // ChatGPT 会把已切换走的旧会话保留在隐藏祖先（display:none）下：
-    // 只采可见节点；若过滤后为空（无布局环境/整页隐藏），退回全量以免误伤
-    // （借鉴 pionxzh/chatgpt-exporter 的 checkIfConversationStarted 思路）
-    const visible = sorted.filter((n) => !isHidden(n));
-    return visible.length > 0 ? visible : sorted;
+    // 仍在隐藏祖先（display:none / visibility:hidden）下的一律丢弃：
+    // 宁可这一波不采，也不能把别的会话的消息写进来
+    return sorted.filter((n) => !isHidden(n));
   },
 
   parseMessage(node: Element, ctx: AdapterContext, frame?: ParseFrame): RawMessage | null {
