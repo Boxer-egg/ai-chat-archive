@@ -9,6 +9,11 @@ export const TIMING = {
   DEBOUNCE_MS: 800,
   SCROLL_THROTTLE_MS: 250,
   ACCOUNT_CACHE_MS: 5000,
+  /** SPA 路由切换后的延迟采集：等新会话 DOM 渲染完再抓 */
+  NAV_SETTLE_MS: 1200,
+  /** 快照消息发送失败（SW 启动中/被回收）的重试间隔与次数 */
+  SYNC_RETRY_MS: 2000,
+  SYNC_RETRY_MAX: 3,
   /** touch 写回的最小间隔：内容未变且未移位时，低于该间隔跳过 put（流式期间防写放大） */
   TOUCH_REFRESH_MS: 60_000,
 } as const;

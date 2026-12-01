@@ -86,7 +86,8 @@ chrome.runtime.onMessage.addListener((msg: ProtocolMessage, sender, sendResponse
       return true;
     case PROTOCOL.EXPORT_OPENAI:
       respond(handlers.exportOpenAI(msg.conversationId), sendResponse);
-      return true;    case PROTOCOL.IMPORT_PREVIEW:
+      return true;
+    case PROTOCOL.IMPORT_PREVIEW:
       respond(handlers.importPreview(msg.backupJson), sendResponse);
       return true;
     case PROTOCOL.IMPORT_APPLY:
