@@ -357,6 +357,25 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .msg-body tbody tr:last-child { border-bottom: none; }
 .msg-body a { color: var(--accent); text-decoration: none; }
 .msg-body a:hover { text-decoration: underline; }
+/* 引用来源胶囊（Claude 的引用标记）：小号灰底，不抢正文 */
+.msg-body a.citation {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.78em;
+  line-height: 1.6;
+  padding: 0 7px;
+  margin: 0 1px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  text-decoration: none;
+  vertical-align: 1px;
+}
+.msg-body a.citation:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  text-decoration: none;
+}
 .msg-body img {
   display: block;
   max-width: 100%;

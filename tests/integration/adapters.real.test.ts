@@ -54,6 +54,30 @@ describe('Claude 真实样例（已实测选择器）', () => {
   it('diagnose ok', () => {
     expect(claudeAdapter.diagnose(ctx).status).toBe('ok');
   });
+
+  it('引用胶囊：剥掉图标字体私用区字符，保留来源名 + citation 类', () => {
+    const nodes = claudeAdapter.getMessageNodes(ctx);
+    const a = claudeAdapter.parseMessage(nodes[1]!, ctx, { nodes, index: 1 })!;
+    // 图标字体字符（U+E000–U+F8FF 私用区）不得残留——消毒后字体丢失会变"▤"
+    expect(a.text).not.toMatch(/[\uE000-\uF8FF]/);
+    expect(a.html ?? '').not.toMatch(/[\uE000-\uF8FF]/);
+    // 来源名与链接保留，并打上 citation 类（归档页渲染成小胶囊）
+    expect(a.text).toContain('Xiaoxiongyouhao');
+    expect(a.html).toContain('class="citation"');
+    expect(a.html).toContain('xiaoxiongyouhao.com');
+  });
+
+  it('交互组件（跨域沙盒 iframe）替换为指回原页的占位链接', () => {
+    const nodes = claudeAdapter.getMessageNodes(ctx);
+    const a = claudeAdapter.parseMessage(nodes[1]!, ctx, { nodes, index: 1 })!;
+    // Artifact/MCP 计算器是 claudemcpcontent.com 的跨域 iframe，内容抓不到
+    expect(a.html ?? '').not.toContain('<iframe');
+    expect(a.html).toContain('交互组件');
+    expect(a.html).toContain('Fuel vs ev tco calculator');
+    expect(a.html).toContain('claude.ai/chat/e36864b2-733a-4877-a152-37381e5eac2c');
+    // 占位文本也进 contentText（纯文本导出/搜索可见）
+    expect(a.text).toContain('交互组件');
+  });
 });
 
 describe('DeepSeek 真实样例（已实测选择器）', () => {

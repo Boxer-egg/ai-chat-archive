@@ -53,6 +53,8 @@ const ASSISTANT_NOISE = [
   '[data-testid="response-status-announcer"]',
   '[data-testid="message-actions"]',
   '[data-cds="RelativeTime"]',
+  // 图标字体 span：内容是 U+E000–U+F8FF 私用区字符，消毒后字体丢失会变"▤"乱码
+  '[data-cds="Icon"]',
   // Artifact 预览浮层（position:fixed 的卡片，含 visualize 等占位文本）
   '.fixed',
   // 次级元信息（Artifact 使用状态芯片等 muted 文本）
@@ -78,15 +80,21 @@ function turnKeyOf(row: Element, role: Role): string | undefined {
   return key.replace(/-hub-reply$/, '');
 }
 
-function cleanExtract(el: Element, noiseSelector: string): { text: string; html?: string } {
-  const clone = el.cloneNode(true) as Element;
-  for (const n of Array.from(clone.querySelectorAll(noiseSelector))) n.remove();
-  return { text: extractText(clone), html: extractHtml(clone) };
+/**
+ * 引用来源胶囊（a.group/tag）：剥掉图标字体 span（data-cds="Icon" 里是
+ * U+E015 这类私用区字符，消毒后字体丢失会变成"▤"乱码），
+ * 保留来源名 + 链接，并打上 citation 类让归档页渲染成小胶囊。
+ */
+function cleanCitations(root: Element): void {
+  for (const a of Array.from(root.querySelectorAll('a[class*="group/tag"]'))) {
+    for (const icon of Array.from(a.querySelectorAll('[data-cds="Icon"]'))) icon.remove();
+    a.setAttribute('class', 'citation');
+  }
 }
 
 export const claudeAdapter: PlatformAdapter = {
   id: 'claude',
-  version: '1.0.0-verified-2026-10-31',
+  version: '1.1.0-verified-2026-12-01',
   displayName: 'Claude',
   hosts: ['claude.ai'],
 
@@ -151,8 +159,19 @@ export const claudeAdapter: PlatformAdapter = {
     }
     const content = node.querySelector('[data-testid="assistant-message"]');
     if (!content) return null;
-    const { text, html } = cleanExtract(content, ASSISTANT_NOISE);
-    return { ...base, text, html };
+    const clone = content.cloneNode(true) as Element;
+    cleanCitations(clone);
+    // 交互组件（Artifact / MCP 应用）是跨域沙盒 iframe（claudemcpcontent.com），
+    // 内容脚本读不到里面的 DOM，也无法离线保存——换成指回会话原页的占位链接
+    for (const f of Array.from(clone.querySelectorAll('iframe'))) {
+      const a = clone.ownerDocument.createElement('a');
+      a.setAttribute('href', ctx.url.href);
+      const name = (f.getAttribute('title') ?? '').replace(/^visualize[：:]\s*/i, '').trim();
+      a.textContent = `[交互组件${name ? `：${name}` : ''}，在 Claude 原页面查看]`;
+      f.replaceWith(a);
+    }
+    for (const n of Array.from(clone.querySelectorAll(ASSISTANT_NOISE))) n.remove();
+    return { ...base, text: extractText(clone), html: extractHtml(clone) };
   },
 
   isStreaming(ctx: AdapterContext): boolean {

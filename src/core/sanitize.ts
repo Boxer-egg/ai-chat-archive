@@ -13,7 +13,7 @@ const ALLOWED_TAGS = [
 
 const ALLOWED_ATTR = ['href', 'title', 'class', 'src', 'alt', 'loading', 'referrerpolicy'];
 
-const ALLOWED_CLASS_PREFIX = ['language-', 'code-block', 'math', 'katex'];
+const ALLOWED_CLASS_PREFIX = ['language-', 'code-block', 'math', 'katex', 'citation'];
 
 function classAllowed(cls: string): boolean {
   return ALLOWED_CLASS_PREFIX.some((p) => cls.startsWith(p));
