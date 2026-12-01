@@ -63,21 +63,27 @@ describe('ChatGPT 完整页面样例（match/标题/账号）', () => {
 });
 
 describe('ChatGPT 用户上传图片（2026-12 反馈：上传的图没存）', () => {
+  // 实测结构：group/user-message 嵌套两层——外层装附件按钮 + 文字气泡，
+  // 内层只包文字气泡。closest() 取到内层会丢掉附件（本回归用例的来源）
   const html = `
     <main>
       <div class="thread-scroll-container">
-        <div class="group/user-message flex flex-col items-end">
-          <div class="flex flex-wrap items-end justify-end">
+        <div class="group/user-message flex flex-col items-end gap-2" data-chatgpt-search-unit-key="fallback-turn-0:0:user">
+          <div class="flex flex-wrap items-end justify-end gap-2 self-end">
             <button type="button" aria-label="用户附件"><img class="h-full w-full" alt="用户附件" src="blob:https://chatgpt.com/3760500e-04f8"></button>
           </div>
-          <div data-user-message-bubble="true" class="bg-user-message">
-            <div><div class="text-size-chat whitespace-pre-wrap">屁股钩拍到的，你能看出来是什么吗？</div></div>
+          <div class="w-full">
+            <div class="group/user-message flex w-full flex-col gap-1">
+              <div data-user-message-bubble="true" class="bg-user-message">
+                <div><div class="text-size-chat whitespace-pre-wrap">屁股钩拍到的，你能看出来是什么吗？</div></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </main>`;
 
-  it('附件图在气泡外层，也要并入用户消息（不能整条丢图）', () => {
+  it('附件图在嵌套的外层容器里，也要并入用户消息（不能整条丢图）', () => {
     const ctx = makeCtx('https://chatgpt.com/c/6acb55c7-0c64-83ea-a2f8-dbdb8951c278', docOf(html));
     const nodes = chatgptAdapter.getMessageNodes(ctx);
     expect(nodes).toHaveLength(1);
@@ -105,6 +111,31 @@ describe('ChatGPT 用户上传图片（2026-12 反馈：上传的图没存）', 
     expect(raw.role).toBe('user');
     expect(raw.text).toBe('[图片]');
     expect(raw.html).toContain('[图片：用户附件]');
+  });
+
+  it('引用来源卡片（button + 64px 缩略图）不进正文——避免小方图混在段落里', () => {
+    const html = `
+      <main>
+        <div class="thread-scroll-container">
+          <div data-markdown-text-style="assistant-message">
+            <p>本周调研完成，核心结论如下。</p>
+            <button class="flex w-full cursor-interaction gap-3">
+              <span class="flex size-16 shrink-0"><img alt="" src="https://images.openai.com/static-rsc-4/abc?purpose=inline"></span>
+              <span>云南电网无人机应用再添新手段</span>
+            </button>
+            <p>对考证通来说，这是一个重要发现。</p>
+          </div>
+        </div>
+      </main>`;
+    const ctx = makeCtx('https://chatgpt.com/c/6afa5c20-d084-83e9-85e5-dd967a5c5fbc', docOf(html));
+    const raw = chatgptAdapter.parseMessage(
+      ctx.document.querySelector('[data-markdown-text-style="assistant-message"]')!,
+      ctx,
+    )!;
+    expect(raw.text).toContain('核心结论');
+    expect(raw.text).not.toContain('云南电网');
+    expect(raw.html ?? '').not.toContain('purpose=inline');
+    expect(raw.html ?? '').not.toContain('<button');
   });
 });
 

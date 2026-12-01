@@ -52,9 +52,24 @@ const S = {
 /** 旧版 UI 候选（若回滚或部分页面仍是旧版，优先尝试） */
 const LEGACY_ROW = 'article[data-testid^="conversation-turn"]';
 
+/**
+ * 用户消息的最外层容器（附件与文字气泡都在这里面）。
+ * 2026-12 实测：class 含 group/user-message 的元素会**嵌套出现两层**——
+ * 外层（flex flex-col items-end gap-2）装附件按钮 + 文字气泡，
+ * 内层（flex w-full flex-col gap-1）只包文字气泡。
+ * closest() 取到的是内层，导致附件图整条丢失（用户反馈"上传的图没存"）。
+ */
+function userTurnRoot(node: Element): Element | null {
+  let wrap = node.closest('[class*="group/user-message"]');
+  for (let p = wrap?.parentElement; p; p = p.parentElement) {
+    if (p.matches('[class*="group/user-message"]')) wrap = p;
+  }
+  return wrap;
+}
+
 export const chatgptAdapter: PlatformAdapter = {
   id: 'chatgpt',
-  version: '1.1.0-verified-2026-12-01',
+  version: '1.2.0-verified-2026-12-01',
   displayName: 'ChatGPT',
   hosts: ['chatgpt.com', 'chat.openai.com'],
 
@@ -115,11 +130,15 @@ export const chatgptAdapter: PlatformAdapter = {
       scope.querySelectorAll('.text-size-chat.whitespace-pre-wrap'),
     ).filter((el) => el.closest('[class*=bg-user-message]') !== null);
     // 纯图片消息没有文字气泡：用"带附件图但没有文字节点"的容器补上，
-    // 否则用户上传图片的那一轮整条不会出现在归档里
-    const attachmentOnlyTurns = Array.from(scope.querySelectorAll('[class*="group/user-message"]')).filter(
+    // 否则用户上传图片的那一轮整条不会出现在归档里。
+    // 注意 group/user-message 会嵌套两层，只取最外层（内层不含附件）
+    const candidates = Array.from(scope.querySelectorAll('[class*="group/user-message"]')).filter(
       (wrap) =>
         wrap.querySelector('img') !== null &&
         wrap.querySelector('.text-size-chat.whitespace-pre-wrap') === null,
+    );
+    const attachmentOnlyTurns = candidates.filter(
+      (wrap) => !candidates.some((other) => other !== wrap && other.contains(wrap)),
     );
     const assistantNodes = Array.from(
       scope.querySelectorAll('[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]'),
@@ -152,9 +171,9 @@ export const chatgptAdapter: PlatformAdapter = {
       '[data-markdown-text-style="assistant-message"], [class*=MarkdownRoot]',
     );
     if (isUser) {
-      // 用户附件（图片）挂在气泡外层的 group/user-message 容器里，
-      // 不在文字节点内——只取文字节点会把上传的图片整条丢掉（2026-12 反馈）
-      const wrap = node.closest('[class*="group/user-message"]') ?? node;
+      // 用户附件（图片）挂在气泡外层容器里，不在文字节点内——
+      // 只取文字节点会把上传的图片整条丢掉（2026-12 反馈）
+      const wrap = userTurnRoot(node) ?? node;
       const textEl = node.matches('.text-size-chat.whitespace-pre-wrap')
         ? node
         : wrap.querySelector('.text-size-chat.whitespace-pre-wrap');
@@ -195,6 +214,9 @@ export const chatgptAdapter: PlatformAdapter = {
       )) {
         n.remove();
       }
+      // 引用来源卡片（button 包 64px 缩略图 + 站点名）是 UI 角标，不是正文配图：
+      // 留下来会变成一堆小方图混在段落里（用户反馈"图片是乱的"）
+      for (const n of Array.from(clone.querySelectorAll('button'))) n.remove();
       return {
         role: 'assistant',
         text: extractText(clone),
